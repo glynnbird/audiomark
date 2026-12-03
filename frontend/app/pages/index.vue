@@ -1,9 +1,12 @@
 <script setup>
   // composables
-  const { setRecKey, startRecording, stopRecording, isRecording, isReady, isSaving,  getStream} = useRecording()
+  const { setRecKey, startRecording, stopRecording, isRecording, isReady, isSaving, getStream, audioLevel, stopLevelMeter } = useRecording()
   await getStream()
   setRecKey('')
 
+  onBeforeUnmount(() => {
+    stopLevelMeter()
+  })
 </script>
 <style>
 .huge {
@@ -36,6 +39,15 @@
     type="info"
     variant="tonal"
   ></v-alert>
+
+  <!-- live microphone level so users can see the mic is working -->
+  <div v-if="isReady && !isSaving" class="mt-6">
+    <AudioLevelMeter :level="audioLevel"></AudioLevelMeter>
+    <div class="text-caption text-medium-emphasis mt-1" style="max-width:420px;">
+      <span v-if="audioLevel < 3">No sound detected &mdash; check your microphone</span>
+      <span v-else>Microphone is picking up sound</span>
+    </div>
+  </div>
 
   <!-- giant buttons -->
   <v-btn v-if="isReady && !isRecording && !isSaving" class="huge" icon="mdi-record" color="red" @click="startRecording()"></v-btn>

@@ -10,9 +10,15 @@ export default function () {
   const isRecording = useState('isRecording', () => { return false })
   const isReady = useState('isReady', () => { return false })
   const isSaving = useState('isSaving', () => { return false })
+  // live input level, 0-100, for the microphone meter
+  const audioLevel = useState('audioLevel', () => { return 0 })
   let mediaRecorder = null
   let chunks = []
   let stream = null
+  let audioContext = null
+  let analyser = null
+  let levelData = null
+  let levelRaf = null
   const bcItems = useState('bcItems', () => { return [
     {
       title: 'Home',
@@ -113,6 +119,67 @@ export default function () {
     }, 500)
   }
 
+  // stop the microphone level meter and release the audio context
+  const stopLevelMeter = () => {
+    if (levelRaf !== null) {
+      cancelAnimationFrame(levelRaf)
+      levelRaf = null
+    }
+    if (audioContext) {
+      audioContext.close().catch(() => {})
+      audioContext = null
+    }
+    analyser = null
+    levelData = null
+    audioLevel.value = 0
+  }
+
+  // watch the microphone stream and publish a 0-100 level
+  const startLevelMeter = (s) => {
+    if (!s || typeof window === 'undefined') {
+      return
+    }
+    stopLevelMeter()
+    const AudioCtx = window.AudioContext || window.webkitAudioContext
+    if (!AudioCtx) {
+      return
+    }
+    try {
+      audioContext = new AudioCtx()
+      const source = audioContext.createMediaStreamSource(s)
+      analyser = audioContext.createAnalyser()
+      analyser.fftSize = 1024
+      analyser.smoothingTimeConstant = 0.6
+      source.connect(analyser)
+      levelData = new Uint8Array(analyser.fftSize)
+      if (audioContext.state === 'suspended') {
+        audioContext.resume().catch(() => {})
+      }
+    } catch (err) {
+      console.error(`Could not start the audio level meter: ${err}`)
+      stopLevelMeter()
+      return
+    }
+
+    const tick = () => {
+      if (!analyser || !levelData) {
+        return
+      }
+      analyser.getByteTimeDomainData(levelData)
+      let sum = 0
+      for (let i = 0; i < levelData.length; i++) {
+        const v = (levelData[i] - 128) / 128
+        sum += v * v
+      }
+      const rms = Math.sqrt(sum / levelData.length)
+      // scale RMS into a 0-100 range and let the meter fall away smoothly
+      const level = Math.min(100, Math.round(rms * 250))
+      audioLevel.value = level > audioLevel.value ? level : Math.round(audioLevel.value * 0.85)
+      levelRaf = requestAnimationFrame(tick)
+    }
+    tick()
+  }
+
   // get an audio stream
   const getStream = async () => {
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
@@ -129,6 +196,7 @@ export default function () {
           chunks.push(e.data);
         }
         isReady.value = true
+        startLevelMeter(stream)
         return stream
       } catch (err) {
         console.error(`The following getUserMedia error occurred: ${err}`)
@@ -157,5 +225,5 @@ export default function () {
     return bcItems.value
   })
 
-  return { recKey, setRecKey, clearRecKey, startRecording, stopRecording, getStream, isRecording, isReady,isSaving, qrURL, playbackURL, breadcrumbItems}
+  return { recKey, setRecKey, clearRecKey, startRecording, stopRecording, getStream, isRecording, isReady,isSaving, qrURL, playbackURL, breadcrumbItems, audioLevel, startLevelMeter, stopLevelMeter}
 }
