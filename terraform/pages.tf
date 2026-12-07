@@ -72,7 +72,7 @@ resource "cloudflare_pages_domain" "frontend_domain" {
 
 resource "cloudflare_dns_record" "frontend_dns" {
   zone_id = var.cloudflare_zone_id
-  name    = var.cloudflare_subdomain
+  name    = "${var.cloudflare_subdomain}.${var.cloudflare_hostname}"
   content = cloudflare_pages_project.frontend_project.subdomain
   type    = "CNAME"
   ttl     = 3600
